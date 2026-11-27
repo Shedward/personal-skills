@@ -18,6 +18,8 @@ class LiveBoardTest(unittest.TestCase):
             root = Path(tmp)
             snapshot = root / "portfolio.json"
             issue = {"key": "APP-2", "title": "Экран", "status": "Open", "url": "https://jira.example/browse/APP-2"}
+            pr_url = "https://forgejo.example/org/repo/pulls/7"
+            issue["prs"] = [{"number": 7, "label": "PR #7", "url": pr_url}]
             snapshot.write_text(json.dumps({"portfolio": {"key": "PLAN-1", "title": "Портфель", "status": "Open"},
                                             "issues": [issue]}))
             board = LiveBoard(root, snapshot)
@@ -25,16 +27,18 @@ class LiveBoardTest(unittest.TestCase):
             self.assertEqual(page.count('class="jira-link"'), 1)
             self.assertIn('href="https://jira.example/browse/APP-2"', page)
             self.assertIn('data-view="issue-APP-2"', page)
+            self.assertIn('data-pr-key="APP-2"', page)
+            self.assertIn('data-pr-key="APP-2"', board.detail("issue-APP-2"))
             with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
                 server.board = board
                 thread = Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 origin = f"http://127.0.0.1:{server.server_port}"
 
-                def click(key, source):
+                def click(key, source, route="/open-jira"):
                     connection = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
                     try:
-                        connection.request("POST", "/open-jira?key=" + key, headers={"Origin": source})
+                        connection.request("POST", route + "?key=" + key, headers={"Origin": source})
                         return connection.getresponse().status
                     finally:
                         connection.close()
@@ -45,6 +49,10 @@ class LiveBoardTest(unittest.TestCase):
                         self.assertEqual(click("APP-2", "https://other.example"), 403)
                         self.assertEqual(click("APP-3", origin), 404)
                         browser.assert_called_once_with(issue["url"])
+                        browser.reset_mock()
+                        self.assertEqual(click("APP-2&url=" + pr_url, origin, "/open-pr"), 204)
+                        self.assertEqual(click("APP-2&url=https://other.example", origin, "/open-pr"), 404)
+                        browser.assert_called_once_with(pr_url)
                 finally:
                     server.shutdown()
                     thread.join()

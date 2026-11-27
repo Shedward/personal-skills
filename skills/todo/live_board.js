@@ -4,15 +4,18 @@
   let request = 0;
 
   root.addEventListener('click', async event => {
-    const link = event.target.closest('a.jira-link');
+    const link = event.target.closest('a.jira-link, a[data-pr-key]');
     if (!link) return;
     event.preventDefault();
     try {
-      const key = link.closest('.ticket').dataset.key;
-      const response = await fetch('/open-jira?key=' + encodeURIComponent(key), {method: 'POST'});
+      const key = link.dataset.prKey || link.closest('.ticket').dataset.key;
+      const query = new URLSearchParams({key});
+      if (link.dataset.prKey) query.set('url', link.getAttribute('href'));
+      const endpoint = link.dataset.prKey ? '/open-pr' : '/open-jira';
+      const response = await fetch(endpoint + '?' + query, {method: 'POST'});
       if (!response.ok) throw Error(response.status);
     } catch {
-      window.prompt('Не удалось открыть системный браузер. Скопируй ссылку на Jira:', link.href);
+      window.prompt('Не удалось открыть системный браузер. Скопируй ссылку:', link.href);
     }
   });
 

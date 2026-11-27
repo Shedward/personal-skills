@@ -24,9 +24,10 @@ GROUPS = {
 LANE_LABELS = ("Открыты", "В работе", "Ждут", "Закрыты")
 
 
-def link(label, url):
+def link(label, url, pr_key=None):
     if url and urlsplit(url).scheme in {"https", "http"} and urlsplit(url).netloc:
-        return f'<a href="{escape(url, quote=True)}">{escape(label)}</a>'
+        attrs = f' data-pr-key="{escape(pr_key, quote=True)}" target="_blank" rel="noopener noreferrer"' if pr_key else ""
+        return f'<a href="{escape(url, quote=True)}"{attrs}>{escape(label)}</a>'
     return escape(label)
 
 
@@ -48,7 +49,9 @@ def issue_dialog(issue):
     prs = issue.get("prs")
     pr_text = "PR не проверены" if prs is None else "PR не найдены"
     if prs:
-        pr_text = " · ".join(link(pr["label"], pr.get("url")) for pr in prs)
+        pr_text = " · ".join(link(pr["label"], pr.get("url"), issue["key"]) for pr in prs)
+    if issue.get("reviews_stale"):
+        pr_text += " · Обновить ревью не удалось"
     return (f'<dialog class="view" id="issue-{key}" aria-label="{key}"><div class="sheet">'
             f'{ui.CLOSE_BUTTON}'
             f'<div class="issue-meta">{link(issue["key"], issue.get("url"))} · {escape(issue["status"])}</div>'
@@ -101,6 +104,7 @@ def render(snapshot, output, current, branch_key=None, views=None):
         jira = (f'<a class="jira-link" href="{escape(url, quote=True)}" target="_blank" rel="noopener noreferrer" '
                 f'aria-label="Открыть {key} в Jira" title="Открыть {key} в Jira">Jira ↗</a>') if url else ""
         expanded = record["key"] == current
+        pr_links = " ".join(link(f'PR #{pr["number"]}', pr["url"], record["key"]) for pr in record.get("prs", []) if pr.get("number"))
         branch_hint = ' aria-current="true" aria-description="Текущая ветка"' if record["key"] == branch_key else ''
         own = lanes[record["key"]]
         content = ""
@@ -120,7 +124,7 @@ def render(snapshot, output, current, branch_key=None, views=None):
         return (f'<details class="ticket {tone}" data-key="{key}"{" open" if expanded else ""}>'
                 f'<summary class="ticket-head"{branch_hint}><span class="ticket-name">{ui.copy_key(record["key"], "key")}'
                 f'<button class="issue-title" type="button" data-view="issue-{key}">{escape(record["title"])}</button>'
-                f'{jira}</span>{counters(records if parent else [record])}'
+                f'{jira}{pr_links}</span>{counters(records if parent else [record])}'
                 f'<span class="state">{escape(record["status"])}</span><span class="arrow"></span></summary>'
                 f'<div class="ticket-body">{content}</div></details>')
 

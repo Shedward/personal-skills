@@ -13,6 +13,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from todo.todo_cards import CLOSED, group_dirs, read_card
+from portfolio.reviews import sync_issue
 
 
 def local_cards(tasks, keys):
@@ -140,6 +141,26 @@ def update(args, path, tasks, defaults):
             if set(cards) != {r["key"] for r in records}:
                 cards = local_cards(tasks, [r["key"] for r in records])
             refreshed_at = now.isoformat(timespec="seconds")
+    previous = {r["key"]: r for r in cached.get("issues", [])}
+    for record in records[1:]:
+        for field in ("prs", "reviews_updated_at", "reviews_stale"):
+            if field in previous.get(record["key"], {}):
+                record[field] = previous[record["key"]][field]
+    if refresh and defaults.get("forgejo_reviews"):
+        tasks.mkdir(parents=True, exist_ok=True)
+        linked_cards = {p: p.read_text() for p in tasks.rglob("*.md")
+                        if "resources" not in (s.casefold() for s in p.relative_to(tasks).parts)
+                        and p.resolve().is_relative_to(tasks.resolve())}
+        for record in records[1:]:
+            try:
+                sync_issue(record, tasks, linked_cards)
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                record["reviews_stale"] = True
+                print(f'{record["key"]}: ревью не обновлено: {error}', file=sys.stderr)
+            else:
+                record["reviews_updated_at"] = now.isoformat(timespec="seconds")
+                record.pop("reviews_stale", None)
+        cards = local_cards(tasks, [r["key"] for r in records])
     for record in records:
         record["cards"] = cards[record["key"]]
     snapshot = {"portfolio": records[0], "issues": records[1:], "tasks_root": str(tasks),
@@ -192,6 +213,7 @@ def main():
     path = directory / f"{args.key}.json"
     config = docs / "portfolios" / "config.json"
     defaults = json.loads(config.read_text()) if config.is_file() else {}
+    defaults.setdefault("forgejo_reviews", bool(re.search(r"(?:@|://)(?:forgejo|gitea)[.:/]", remote)))
     with path.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         update(args, path, tasks, defaults)

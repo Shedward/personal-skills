@@ -100,12 +100,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         request = urlsplit(self.path)
-        if request.path != "/open-jira":
+        if request.path not in ("/open-jira", "/open-pr"):
             self.send_error(404)
             return
-        key = parse_qs(request.query).get("key", [""])[0]
+        query = parse_qs(request.query)
+        key = query.get("key", [""])[0]
         issue = self.server.board.views.get("issue-" + key)
         url = portfolio.jira_url(issue) if issue else ""
+        if request.path == "/open-pr":
+            url = query.get("url", [""])[0]
+            if not issue or not url.startswith(("https://", "http://")) or not any(
+                pr.get("url") == url for pr in issue.get("prs", [])
+            ):
+                url = ""
         if not url:
             self.send_error(404)
             return
